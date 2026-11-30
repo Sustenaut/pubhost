@@ -22,8 +22,8 @@ def workflow() -> dict:
     return yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
 
 
-def step() -> dict:
-    (found,) = [s for s in workflow()["jobs"]["terraform"]["steps"] if s.get("name") == STEP]
+def step(name: str = STEP) -> dict:
+    (found,) = [s for s in workflow()["jobs"]["terraform"]["steps"] if s.get("name") == name]
     return found
 
 
@@ -87,3 +87,74 @@ def gets(pubtest_ctx, name, value):
 @then(parsers.parse('Terraform gets no "{name}"'))
 def gets_no(pubtest_ctx, name):
     assert name not in environment(pubtest_ctx), environment(pubtest_ctx)
+
+
+MASK = "Mask each value of PUBSEC_VALUES"
+
+
+@when("the mask step runs with the values:")
+def mask_runs(pubtest_ctx, docstring):
+    env = {**os.environ, "PUBSEC_VALUES": docstring}
+    done = subprocess.run(["bash", "-e", "-c", step(MASK)["run"]], env=env, capture_output=True, text=True,
+                          cwd=pubtest_ctx.directory, check=False)
+    pubtest_ctx.ran(Result(value=None, code=done.returncode, stdout=done.stdout, stderr=done.stderr,
+                           argv=["bash", MASK]))
+
+
+@then("it prints exactly:")
+def prints_exactly(result, docstring):
+    assert (result.stdout + result.stderr).strip() == docstring
+
+
+def read_inputs(pubtest_ctx, token: bool, values: bool) -> tuple[int, str, str]:
+    root = Path(pubtest_ctx.directory)
+    (root / "infra").mkdir(exist_ok=True)
+    (root / "pubsec").write_text("#!/bin/sh\n")
+    (root / "pubsec").chmod(0o755)
+    out = root / "github_env"
+    out.write_text("")
+    env = {**os.environ, "DIR": "infra", "SECRETS": "true", "HAS_TOKEN": str(token).lower(),
+           "HAS_VALUES": str(values).lower(), "TF": str(root / "tf"), "GITHUB_ENV": str(out)}
+    done = subprocess.run(["bash", "-e", "-c", step("Read the inputs")["run"]], env=env, capture_output=True, text=True,
+                          cwd=root, check=False)
+    return done.returncode, done.stdout, out.read_text()
+
+
+@when("the inputs are read with a token, with values, with both and with neither", target_fixture="read")
+def inputs_read(pubtest_ctx):
+    return {(t, v): read_inputs(pubtest_ctx, t, v) for t in (True, False) for v in (True, False)}
+
+
+@when("the workflow's steps are read", target_fixture="steps")
+def steps_read():
+    return workflow()["jobs"]["terraform"]["steps"]
+
+
+@then(parsers.re(r'with (?P<has>a token and values|only values|only a token) the source is "(?P<source>\w+)"'))
+def source_is(read, has, source):
+    code, said, written = read["token" in has, "values" in has]
+    assert code == 0, said
+    assert f"SOURCE={source}\n" in written
+    assert "TF=" in written
+
+
+@then("with neither the run fails, naming both secrets")
+def neither(read):
+    code, said, _ = read[False, False]
+    assert code == 1
+    assert "PUBSEC_VALUES or BWS_ACCESS_TOKEN" in said
+
+
+@then("every step that runs Terraform takes both secrets, and the token only without PUBSEC_VALUES")
+def both_secrets(steps):
+    runs = [s for s in steps if '"$TF" ' in str(s.get("run")) and s["name"] != "Read the inputs"]
+    assert len(runs) == 4, [s["name"] for s in runs]
+    for s in runs:
+        assert s["env"]["BWS_ACCESS_TOKEN"] == "${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}"
+        assert s["env"]["PUBSEC_VALUES"] == "${{ inputs.secrets && secrets.PUBSEC_VALUES || '' }}"
+
+
+@then(parsers.parse('bws is installed only when the source is "{source}"'))
+def bws_installed(steps, source):
+    (install,) = [s for s in steps if s.get("name") == "Install bws"]
+    assert install["if"] == f"inputs.secrets && env.SOURCE == '{source}'"

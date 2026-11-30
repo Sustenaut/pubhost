@@ -497,6 +497,13 @@ jobs:
   provider's condition and the account's `roles/iam.workloadIdentityUser`
   binding need nothing else, and a workflow that runs outside the
   environment gets no credentials.
+- With `secrets` (the default), Terraform runs through `./pubsec run`. Where
+  the environment has the secret `PUBSEC_VALUES`, which `./pubsec ci-values`
+  sends from a laptop (pubsec's README), the values in it are all it gets, each
+  masked in the log, and no Bitwarden token is read even if there is one.
+  Otherwise it reads the Bitwarden project with `BWS_ACCESS_TOKEN`. Keep either
+  on the environment, never on the repository or the organization, where any
+  branch's workflow reads it.
 - It plans to a file and applies exactly that file, one run at a time
   (concurrency group `terraform-<repository>`, never cancelled). The plan is
   in the job's summary; the file never leaves the runner. A plan that

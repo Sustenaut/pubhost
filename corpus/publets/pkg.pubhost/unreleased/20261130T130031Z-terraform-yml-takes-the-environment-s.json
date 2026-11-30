@@ -1,0 +1,4 @@
+{
+  "category": "changed",
+  "change": "terraform.yml takes the environment's secret PUBSEC_VALUES (pubsec ci-values), and where it is there runs ./pubsec run with it alone: each value in it masked in the log, no Bitwarden token read and no bws installed; without it, BWS_ACCESS_TOKEN as before"
+}
