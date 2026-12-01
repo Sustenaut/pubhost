@@ -72,7 +72,7 @@ on:
         type: string
         required: true
       secrets:
-        description: Run terraform through ./pubsec run, with the secret BWS_ACCESS_TOKEN.
+        description: Run terraform through ./pubsec run, with the secret PUBSEC_VALUES, or else BWS_ACCESS_TOKEN.
         type: boolean
         default: true
       environment:
@@ -85,6 +85,8 @@ on:
         default: ''
     secrets:
       BWS_ACCESS_TOKEN:
+        required: false
+      PUBSEC_VALUES:
         required: false
 
 permissions:
@@ -138,13 +140,16 @@ jobs:
       - name: Read the inputs
         env:
           HAS_TOKEN: ${{ secrets.BWS_ACCESS_TOKEN != '' }}
+          HAS_VALUES: ${{ secrets.PUBSEC_VALUES != '' }}
           TF: ${{ runner.temp }}/terraform-run
         run: |
           fail() { echo "::error::$1"; exit 1; }
           [[ -d "$DIR" ]] || fail "terraform-dir: $DIR is not a directory"
           if [[ "$SECRETS" == true ]]; then
             [[ -x ./pubsec ]] || fail "secrets: this repository has no ./pubsec to run terraform through: run pubrules sync"
-            [[ "$HAS_TOKEN" == true ]] || fail "secrets: the environment has no secret BWS_ACCESS_TOKEN"
+            [[ "$HAS_TOKEN" == true || "$HAS_VALUES" == true ]] || fail "secrets: the environment has neither secret, PUBSEC_VALUES or BWS_ACCESS_TOKEN"
+            [[ "$HAS_VALUES" == true ]] && source=values || source=bitwarden
+            echo "SOURCE=$source" >> "$GITHUB_ENV"
           fi
           # One command for every terraform call: through ./pubsec run, or
           # plainly.
@@ -159,6 +164,20 @@ jobs:
           EOF
           chmod +x "$TF"
           echo "TF=$TF" >> "$GITHUB_ENV"
+
+      # GitHub masks the secret as a whole. Each value in it is masked here, line by line,
+      # before anything could print one; lines of three characters or fewer are not, as
+      # masking those would hide the rest of the log.
+      - name: Mask each value of PUBSEC_VALUES
+        if: inputs.secrets && env.SOURCE == 'values'
+        env:
+          PUBSEC_VALUES: ${{ secrets.PUBSEC_VALUES }}
+        run: |
+          lines=$(jq -r '.[].value | tostring | split("\n")[] | rtrimstr("\r") | select(length > 3)' <<<"$PUBSEC_VALUES" 2>/dev/null) \
+            || { echo "::error::PUBSEC_VALUES is not what pubsec ci-values sends: send it again"; exit 1; }
+          while IFS= read -r line; do
+            [[ -z "$line" ]] || echo "::add-mask::${line//'%'/%25}"
+          done <<<"$lines"
 
       # The repository variables tf_vars names, as Terraform variables: SLA is TF_VAR_sla.
       # A variable the repository doesn't have is left out, so Terraform takes its default.
@@ -193,7 +212,7 @@ jobs:
         with: { version: 0.12.18, enable-cache: false }
 
       - name: Install bws
-        if: inputs.secrets
+        if: inputs.secrets && env.SOURCE == 'bitwarden'
         env:
           VERSION: 2.1.0
           SHA256: ba8233c3a4aee5d43e3c73bbd04d99e9bc5aba13bbbfd06d89b073abe732b860
@@ -212,7 +231,8 @@ jobs:
 
       - name: terraform init, tried three times, then from the provider mirror
         env:
-          BWS_ACCESS_TOKEN: ${{ inputs.secrets && secrets.BWS_ACCESS_TOKEN || '' }}
+          BWS_ACCESS_TOKEN: ${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}
+          PUBSEC_VALUES: ${{ inputs.secrets && secrets.PUBSEC_VALUES || '' }}
         run: |
           init() { "$TF" init -input=false; }
           for attempt in 1 2 3; do
@@ -231,7 +251,8 @@ jobs:
       - name: terraform plan -out
         id: plan
         env:
-          BWS_ACCESS_TOKEN: ${{ inputs.secrets && secrets.BWS_ACCESS_TOKEN || '' }}
+          BWS_ACCESS_TOKEN: ${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}
+          PUBSEC_VALUES: ${{ inputs.secrets && secrets.PUBSEC_VALUES || '' }}
         run: |
           code=0
           "$TF" plan -input=false -no-color -detailed-exitcode -out=tfplan > "$RUNNER_TEMP/plan.txt" 2>&1 || code=$?
@@ -254,7 +275,8 @@ jobs:
       - name: Does it delete anything?
         if: steps.plan.outputs.changes == 'true'
         env:
-          BWS_ACCESS_TOKEN: ${{ inputs.secrets && secrets.BWS_ACCESS_TOKEN || '' }}
+          BWS_ACCESS_TOKEN: ${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}
+          PUBSEC_VALUES: ${{ inputs.secrets && secrets.PUBSEC_VALUES || '' }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ github.sha }}
@@ -277,5 +299,6 @@ jobs:
       - name: terraform apply
         if: steps.plan.outputs.changes == 'true'
         env:
-          BWS_ACCESS_TOKEN: ${{ inputs.secrets && secrets.BWS_ACCESS_TOKEN || '' }}
+          BWS_ACCESS_TOKEN: ${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}
+          PUBSEC_VALUES: ${{ inputs.secrets && secrets.PUBSEC_VALUES || '' }}
         run: '"$TF" apply -input=false -no-color tfplan'

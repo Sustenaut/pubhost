@@ -61,3 +61,40 @@ Feature: terraform.yml gives Terraform the repository variables tf_vars names
   Scenario: The step runs only when tf_vars names something
     When the tf_vars step's condition is read
     Then the result is "inputs.tf_vars != ''"
+
+  Scenario: Each value of PUBSEC_VALUES is masked, line by line, and nothing else is printed
+    When the mask step runs with the values:
+      """
+      [{"key": "a", "value": "one%two"}, {"key": "b", "value": "BEGIN\nline-2\r\n}\nEND"}, {"key": "c", "value": 12345}]
+      """
+    Then it succeeds
+    And it prints exactly:
+      """
+      ::add-mask::one%25two
+      ::add-mask::BEGIN
+      ::add-mask::line-2
+      ::add-mask::12345
+      """
+
+  Scenario: A PUBSEC_VALUES that is not a list of values fails the run, with none of it shown
+    When the mask step runs with the values:
+      """
+      "leaky"
+      """
+    Then it fails
+    And it prints exactly:
+      """
+      ::error::PUBSEC_VALUES is not what pubsec ci-values sends: send it again
+      """
+
+  Scenario: The values come from PUBSEC_VALUES when the environment has it, and from Bitwarden otherwise
+    When the inputs are read with a token, with values, with both and with neither
+    Then with a token and values the source is "values"
+    And with only values the source is "values"
+    And with only a token the source is "bitwarden"
+    And with neither the run fails, naming both secrets
+
+  Scenario: No step gets the Bitwarden token where the environment has PUBSEC_VALUES
+    When the workflow's steps are read
+    Then every step that runs Terraform takes both secrets, and the token only without PUBSEC_VALUES
+    And bws is installed only when the source is "bitwarden"
