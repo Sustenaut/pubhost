@@ -27,5 +27,6 @@
         "name": "pub-signing-key-pubhost"
       }
     }
-  ]
+  ],
+  "wheel": {"pypi": true}
 }
