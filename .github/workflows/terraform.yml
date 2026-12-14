@@ -41,8 +41,7 @@
 # only if it changes nothing the file gives to another repository, to a move
 # in flight, or to a move that is done (`pubhost terraform ownership`). A move's
 # own pull requests carry the label terraform-move:NAME. These checks run
-# pubhost's own files at the commit this workflow runs from, which the job's
-# OIDC token names.
+# pubhost's own files at the commit this workflow runs from (job.workflow_sha).
 #
 # The job runs in the environment named by `environment` (terraform), which
 # the caller limits to the default branch (its deployment branches; GitHub
@@ -304,31 +303,15 @@ jobs:
           echo "The merged pull request's labels:"
           cat "$RUNNER_TEMP/labels.txt"
 
-      # pubhost's own files at the commit this workflow runs from: the OIDC
-      # token names it (job_workflow_ref and job_workflow_sha), so the checks
-      # are always this release's.
-      - name: Which pubhost is this workflow?
-        if: steps.plan.outputs.changes == 'true'
-        id: pubhost
-        run: |
-          token=$(curl -fsS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=pubhost-terraform" | jq -r .value)
-          claims=$(cut -d. -f2 <<<"$token" | tr '_-' '/+')
-          while (( ${#claims} % 4 )); do claims+='='; done
-          claims=$(base64 -d <<<"$claims")
-          ref=$(jq -r .job_workflow_ref <<<"$claims")
-          sha=$(jq -r .job_workflow_sha <<<"$claims")
-          repository=$(cut -d/ -f1-2 <<<"$ref")
-          [[ "$repository" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$sha" =~ ^[0-9a-f]{40}$ ]] \
-            || { echo "::error::the OIDC token names no workflow commit ($ref, $sha)"; exit 1; }
-          echo "repository=$repository" >> "$GITHUB_OUTPUT"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
+      # pubhost's own files at the commit this workflow runs from: the job
+      # context names the workflow file's repository and commit (job.workflow_*,
+      # which name the called workflow, not the caller), so the checks are always
+      # this release's.
       - if: steps.plan.outputs.changes == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ steps.pubhost.outputs.repository }}
-          ref: ${{ steps.pubhost.outputs.sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
           path: .pubhost-workflow
           sparse-checkout: src/pubhost/terraform_moves.py
           sparse-checkout-cone-mode: false

@@ -20,8 +20,8 @@ whom, in order, the first match deciding:
         "owner": "Example/auth", "state": "moving", "move": "sla-auth"},
        {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
 
-An address is matched whole; `*` stands for any run of characters, nothing
-else is special. A state is `owned` (by `owner`), `moving` (to `owner`, by the
+An address is matched whole; `*` stands for any run of characters, an
+instance's key ["..."] included, and nothing else is special. A state is `owned` (by `owner`), `moving` (to `owner`, by the
 named move) or `moved` (gone to `owner`, kept so that nobody adds it back).
 An address no entry matches is the stack's own. The check fails a plan that:
 

@@ -521,7 +521,9 @@ jobs:
   what a failed apply left half-made.
 - `ownership` (optional) is the path of the stack's ownership file, such as
   `infra/ownership.json`. It gives addresses to repositories and to moves,
-  in order, the first match deciding (`*` stands for any run of characters):
+  in order, the first match deciding. `*` stands for any run of characters,
+  across an instance's key too, so `example_alert.uptime*` covers every
+  `example_alert.uptime["..."]`:
 
   ```json
   {"version": 1,
@@ -541,7 +543,7 @@ jobs:
   them in the other stack (a plan of imports alone), then forget them here
   with `removed { lifecycle { destroy = false } }` under the move's label,
   and mark them `moved`. Both checks run pubhost's own files at the commit
-  this workflow runs from, which the job's OIDC token names.
+  this workflow runs from (`job.workflow_sha`).
 - `actions/terraform-deletes` checks a pull request for that label before the merge, so
   `terraform.yml` does not find out after it. It reads no plan: `pubhost
   terraform deletes BASE HEAD` compares the `.tf` files of the pull
