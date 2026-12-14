@@ -41,21 +41,39 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NoReturn
 
 STATES = ("owned", "moving", "moved")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 MOVE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
-def fail(message: str) -> None:
+def fail(message: str) -> NoReturn:
     sys.exit(f"pubhost: {message}")
 
 
+def confined(path: Path | str, what: str) -> Path:
+    """A path given on the command line, which must lie in the working
+    directory or a temporary directory (the runner's included); anything else
+    stops the check. The same rule as pubhost's cli.confined, repeated so this
+    file runs alone."""
+    bases = [Path.cwd(), Path(tempfile.gettempdir())]
+    if os.environ.get("RUNNER_TEMP"):
+        bases.append(Path(os.environ["RUNNER_TEMP"]))
+    resolved = Path(path).resolve()
+    if any(resolved.is_relative_to(base.resolve()) for base in bases):
+        return resolved
+    fail(f"{what} ({path}) must be in the working directory or a temporary directory")
+
+
 def read_json(path: Path, what: str) -> dict:
+    path = confined(path, what)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
