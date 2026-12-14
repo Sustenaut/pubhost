@@ -306,12 +306,23 @@ jobs:
       # pubhost's own files at the commit this workflow runs from: the job
       # context names the workflow file's repository and commit (job.workflow_*,
       # which name the called workflow, not the caller), so the checks are always
-      # this release's.
+      # this release's. Read through fromJSON(toJSON(job)) because actionlint
+      # (1.7.12) does not know these properties yet.
+      - name: Which pubhost is this workflow?
+        if: steps.plan.outputs.changes == 'true'
+        env:
+          REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          SHA: ${{ fromJSON(toJSON(job)).workflow_sha }}
+        run: |
+          [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::the job context names no workflow commit ($REPOSITORY, $SHA)"; exit 1; }
+          echo "pubhost's checks: $REPOSITORY at $SHA"
+
       - if: steps.plan.outputs.changes == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: ${{ job.workflow_repository }}
-          ref: ${{ job.workflow_sha }}
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
           path: .pubhost-workflow
           sparse-checkout: src/pubhost/terraform_moves.py
           sparse-checkout-cone-mode: false
