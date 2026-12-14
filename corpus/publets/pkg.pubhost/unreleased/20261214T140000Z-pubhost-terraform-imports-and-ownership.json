@@ -1,0 +1,4 @@
+{
+  "category": "added",
+  "change": "pubhost terraform imports fails a plan that imports and changes anything else; pubhost terraform ownership fails a plan that changes what a stack's ownership file gives to another repository, to a move in flight (unless the merged pull request's label terraform-move:NAME names it) or to a finished move"
+}
