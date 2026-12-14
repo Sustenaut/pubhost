@@ -1,0 +1,4 @@
+{
+  "category": "added",
+  "change": "pubhost terraform moves and actions/terraform-moves hold a pull request's Terraform files to the stack's ownership file before the merge; pubhost terraform release lets a move's pull request forget only what the target repository's last deployed commit imports"
+}
