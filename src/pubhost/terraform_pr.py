@@ -165,6 +165,12 @@ def touched(base: str, head: str) -> tuple[list[tuple[str, str, bool]], list[str
     return found, forgets
 
 
+def incomplete(item: dict) -> bool:
+    """A moving entry the release could not check: its address a pattern, or no `to` or `id`."""
+    return (not isinstance(item.get("to"), str) or not item["to"] or not isinstance(item.get("id"), str)
+            or not item["id"] or "*" in item["address"])
+
+
 def moves(base: str, head: str, ownership_path: Path, repository: str, move: str | None) -> int:
     if not tfm.REPOSITORY.fullmatch(repository):
         tfm.fail(f"--repository {repository!r} is not OWNER/REPO")
@@ -173,6 +179,13 @@ def moves(base: str, head: str, ownership_path: Path, repository: str, move: str
     owners = tfm.entries(ownership_path)
     found, forgets = touched(base, head)
     issues = problems(found, owners, repository, move)
+    # A move's start lists each address with what the release will check, so a move never
+    # starts that no release could finish.
+    data = tfm.read_json(ownership_path, "the ownership file")
+    issues += [f"the ownership file lists {item['address']} as moving by {item.get('move')} without a "
+               f"literal address, its `to` in the target stack and the resource's `id`"
+               for item in data.get("owners") or []
+               if isinstance(item, dict) and item.get("state") == "moving" and incomplete(item)]
     for name in forgets:
         entry = tfm.owner_of(name, owners)
         if entry is None or entry.state != "moving" or entry.move != move:
@@ -196,8 +209,7 @@ def release(base: str, head: str, ownership_path: Path, move: str, target: Path)
               if isinstance(item, dict) and item.get("state") == "moving" and item.get("move") == move]
     if not listed:
         tfm.fail(f"the ownership file lists nothing as moving by the move {move}")
-    if any(not isinstance(item.get("to"), str) or not isinstance(item.get("id"), str) or not item["id"]
-           or "*" in item["address"] for item in listed):
+    if any(incomplete(item) for item in listed):
         tfm.fail(f"each address the move {move} lists is literal and names its `to` in the target stack "
                  f"and the resource's `id`")
     sources = {item["address"] for item in listed}

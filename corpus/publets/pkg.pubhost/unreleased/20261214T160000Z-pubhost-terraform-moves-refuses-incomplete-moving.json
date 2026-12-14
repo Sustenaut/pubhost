@@ -1,0 +1,4 @@
+{
+  "category": "changed",
+  "change": "pubhost terraform moves refuses an ownership file whose moving entry lacks a literal address, its `to` in the target stack or the resource's `id`, so no move starts that its release could not finish"
+}

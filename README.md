@@ -559,7 +559,10 @@ jobs:
   the source plan JSON's `before.id`), so a resource is never forgotten
   because something else was imported in its place. Reading the target needs a token for its
   repository and deployments, minted in the workflow from this repository's
-  own secrets; no other pull request needs it. Require its job like
+  own secrets; no other pull request needs it. A `moving` entry without a
+  literal address, its `to` and its `id` fails every pull request of the
+  stack, not only the move's, until it is completed or withdrawn: a move
+  its release could not finish never starts. Require its job like
   `terraform-deletes`'s; in the merge queue it passes, as the pull
   request's own run decided.
 - `actions/terraform-deletes` checks a pull request for that label before the merge, so

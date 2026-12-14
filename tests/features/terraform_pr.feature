@@ -215,3 +215,16 @@ Feature: pubhost terraform moves and release check a pull request's files agains
     When I run "pubhost terraform release base head --ownership ownership.json --move sla-auth --target target"
     Then it fails
     And stderr mentions "do not import module.sla.example_alert.uptime[\"auth\"] as projects/p/alertPolicies/1"
+
+  Scenario: A move cannot start without what its release checks
+    Given a file "ownership.json" holding:
+      """
+      {"version": 1,
+       "owners": [
+         {"address": "example_alert.uptime*", "owner": "Example/auth", "state": "moving", "move": "sla-auth"},
+         {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra"
+    Then it fails
+    And stderr mentions "the ownership file lists example_alert.uptime* as moving by sla-auth without a literal address, its `to` in the target stack and the resource's `id`"
