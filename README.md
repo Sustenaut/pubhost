@@ -20,6 +20,8 @@ and `job-service-terraform.yml` checks a stack without a backend.
     pubhost dns check ZONE [--record NAME/TYPE...]
     pubhost site check DIR [--url URL]
     pubhost terraform deletes BASE HEAD [--labelled]
+    pubhost terraform imports PLAN
+    pubhost terraform ownership PLAN --ownership FILE --repository OWNER/REPO [--move NAME]
     pubhost --version
 
 ## Installing
@@ -510,6 +512,38 @@ jobs:
   deletes anything, replacements included, is applied only when the pull
   request merged as that commit has the label `terraform-destroy`; either
   way the job lists what it deletes.
+- A plan that imports anything is applied only if it changes nothing else
+  (`pubhost terraform imports PLAN`, on `terraform show -json`'s output):
+  each import must plan no change to what it imports, and every other
+  resource must be unchanged, so a stack takes over exactly what is there
+  and no other work rides along with it. The label `terraform-adopt` on the
+  merged pull request lets an import come with other changes, for adopting
+  what a failed apply left half-made.
+- `ownership` (optional) is the path of the stack's ownership file, such as
+  `infra/ownership.json`. It gives addresses to repositories and to moves,
+  in order, the first match deciding. `*` stands for any run of characters,
+  across an instance's key too, so `example_alert.uptime*` covers every
+  `example_alert.uptime["..."]`:
+
+  ```json
+  {"version": 1,
+   "owners": [
+     {"address": "example_alert.uptime[\"auth\"]",
+      "owner": "Example/auth", "state": "moving", "move": "sla-auth"},
+     {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
+  ```
+
+  A plan is applied only if it changes nothing another repository owns,
+  nothing `moving` unless the merged pull request's label
+  `terraform-move:NAME` names that move, nothing `moved`, and forgets (a
+  `removed` block) only what its move releases (`pubhost terraform
+  ownership PLAN --ownership FILE --repository OWNER/REPO [--move NAME]`).
+  An address no entry names is the stack's own. A move takes resources from
+  one stack to another without deleting them: mark them `moving`, import
+  them in the other stack (a plan of imports alone), then forget them here
+  with `removed { lifecycle { destroy = false } }` under the move's label,
+  and mark them `moved`. Both checks run pubhost's own files at the commit
+  this workflow runs from (`job.workflow_sha`).
 - `actions/terraform-deletes` checks a pull request for that label before the merge, so
   `terraform.yml` does not find out after it. It reads no plan: `pubhost
   terraform deletes BASE HEAD` compares the `.tf` files of the pull

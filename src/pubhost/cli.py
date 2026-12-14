@@ -3,6 +3,8 @@
     pubhost dns check ZONE [--record NAME/TYPE...]
     pubhost site check DIR [--url URL]
     pubhost terraform deletes BASE HEAD [--labelled]
+    pubhost terraform imports PLAN
+    pubhost terraform ownership PLAN --ownership FILE --repository OWNER/REPO [--move NAME]
 
 Each runs in the repository's root, where pubrules.json is. The Terraform
 modules, terraform.yml and the deploy-static and docker-build actions are
@@ -39,6 +41,14 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("head", help="the revision with the change")
     p.add_argument("--labelled", action="store_true", help="the pull request has the label")
     p.add_argument("--label", default="terraform-destroy", help="its name, for the messages")
+    p = terraform.add_parser("imports", help="fail if a plan that imports changes anything else")
+    p.add_argument("plan", type=Path, help="terraform show -json's output for the saved plan")
+    p = terraform.add_parser("ownership", help="fail if a plan changes what the ownership file "
+                                               "gives to another repository or to a move")
+    p.add_argument("plan", type=Path, help="terraform show -json's output for the saved plan")
+    p.add_argument("--ownership", type=Path, required=True, help="the stack's ownership file")
+    p.add_argument("--repository", required=True, help="the stack's repository, OWNER/REPO")
+    p.add_argument("--move", help="the move this change belongs to (label terraform-move:NAME)")
     p = commands.add_parser("site", help="check a public site's built pages")
     site = p.add_subparsers(dest="site_command", required=True)
     p = site.add_parser("check", help="every page names itself, has an Open Graph card with a "
@@ -66,9 +76,15 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "dns":
         from .dns import check  # noqa: PLC0415
         return check(root, args.zone, args.record)
-    if args.command == "terraform":
+    if args.command == "terraform" and args.terraform_command == "deletes":
         from .terraform_deletes import run as deletes  # noqa: PLC0415
         return deletes(args.base, args.head, args.labelled, args.label)
+    if args.command == "terraform":
+        from . import terraform_moves as moves  # noqa: PLC0415
+        plan = confined(args.plan, "the plan")
+        if args.terraform_command == "imports":
+            return moves.imports(plan)
+        return moves.ownership(plan, confined(args.ownership, "the ownership file"), args.repository, args.move)
     from .site import run as site  # noqa: PLC0415
     return site(root, confined(args.dir, "the site directory"), args.url)
 

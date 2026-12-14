@@ -31,6 +31,18 @@
 # the pull request merged as that commit has the label terraform-destroy. The
 # job prints what would be deleted either way.
 #
+# A plan that imports anything is applied only if it changes nothing else
+# (`pubhost terraform imports`): each import matches what is there, and no
+# other work rides along. The label terraform-adopt on the merged pull request
+# lets an import come with other changes, for adopting what a failed apply
+# left half-made.
+#
+# With `ownership`, the path of the stack's ownership file, a plan is applied
+# only if it changes nothing the file gives to another repository, to a move
+# in flight, or to a move that is done (`pubhost terraform ownership`). A move's
+# own pull requests carry the label terraform-move:NAME. These checks run
+# pubhost's own files at the commit this workflow runs from (job.workflow_sha).
+#
 # The job runs in the environment named by `environment` (terraform), which
 # the caller limits to the default branch (its deployment branches; GitHub
 # Team allows that on a private repository, where required reviewers need
@@ -79,6 +91,10 @@ on:
         description: The environment the terraform job runs in, limited to the default branch.
         type: string
         default: terraform
+      ownership:
+        description: The stack's ownership file, from the repository's root, such as infra/ownership.json; none by default.
+        type: string
+        default: ''
       tf_vars:
         description: The calling repository's variables Terraform gets, by name, separated by spaces or commas; each becomes TF_VAR_ and its name in lower case, so SLA is var.sla. None by default.
         type: string
@@ -270,9 +286,9 @@ jobs:
             *) exit 1 ;;
           esac
 
-      # A delete is applied only when the pull request that made this commit
-      # says so, with the label terraform-destroy.
-      - name: Does it delete anything?
+      # The plan as JSON, and the labels of the pull request merged as this
+      # commit, which the checks below read.
+      - name: Read the plan and the merged pull request's labels
         if: steps.plan.outputs.changes == 'true'
         env:
           BWS_ACCESS_TOKEN: ${{ inputs.secrets && !secrets.PUBSEC_VALUES && secrets.BWS_ACCESS_TOKEN || '' }}
@@ -282,14 +298,72 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           "$TF" show -json tfplan > "$RUNNER_TEMP/plan.json"
+          gh api "repos/$REPO/commits/$SHA/pulls" \
+            --jq '[.[] | select(.merged_at != null)] | first | .labels // [] | .[].name' > "$RUNNER_TEMP/labels.txt"
+          echo "The merged pull request's labels:"
+          cat "$RUNNER_TEMP/labels.txt"
+
+      # pubhost's own files at the commit this workflow runs from: the job
+      # context names the workflow file's repository and commit (job.workflow_*,
+      # which name the called workflow, not the caller), so the checks are always
+      # this release's. Read through fromJSON(toJSON(job)) because actionlint
+      # (1.7.12) does not know these properties yet.
+      - name: Which pubhost is this workflow?
+        if: steps.plan.outputs.changes == 'true'
+        env:
+          REPOSITORY: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          SHA: ${{ fromJSON(toJSON(job)).workflow_sha }}
+        run: |
+          [[ "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ && "$SHA" =~ ^[0-9a-f]{40}$ ]] \
+            || { echo "::error::the job context names no workflow commit ($REPOSITORY, $SHA)"; exit 1; }
+          echo "pubhost's checks: $REPOSITORY at $SHA"
+
+      - if: steps.plan.outputs.changes == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ fromJSON(toJSON(job)).workflow_repository }}
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha }}
+          path: .pubhost-workflow
+          sparse-checkout: src/pubhost/terraform_moves.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      # A plan that imports changes nothing else, unless terraform-adopt says so.
+      - name: Does an import come alone?
+        if: steps.plan.outputs.changes == 'true'
+        run: |
+          if grep -qxF terraform-adopt "$RUNNER_TEMP/labels.txt"; then
+            echo "::notice::The merged pull request has the label terraform-adopt: imports may come with other changes"
+            exit 0
+          fi
+          python3 .pubhost-workflow/src/pubhost/terraform_moves.py imports "$RUNNER_TEMP/plan.json"
+
+      # With an ownership file, the plan changes only what is the stack's own,
+      # or its move's (the label terraform-move:NAME).
+      - name: Does the plan keep to what the stack owns?
+        if: steps.plan.outputs.changes == 'true' && inputs.ownership != ''
+        env:
+          OWNERSHIP: ${{ inputs.ownership }}
+          REPO: ${{ github.repository }}
+        run: |
+          args=(--ownership "$OWNERSHIP" --repository "$REPO")
+          move=$(sed -n 's/^terraform-move://p' "$RUNNER_TEMP/labels.txt" | head -n 1)
+          [[ -z "$move" ]] || args+=(--move "$move")
+          python3 .pubhost-workflow/src/pubhost/terraform_moves.py ownership "$RUNNER_TEMP/plan.json" "${args[@]}"
+
+      # A delete is applied only when the pull request that made this commit
+      # says so, with the label terraform-destroy.
+      - name: Does it delete anything?
+        if: steps.plan.outputs.changes == 'true'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
           deletes=$(jq -r '.resource_changes[]? | select(.change.actions | index("delete"))
             | "\(.address) (\(.change.actions | join(", ")))"' "$RUNNER_TEMP/plan.json")
           [[ -n "$deletes" ]] || { echo "Nothing is deleted."; exit 0; }
           echo "This plan deletes:"
           echo "$deletes"
-          labels=$(gh api "repos/$REPO/commits/$SHA/pulls" \
-            --jq '[.[] | select(.merged_at != null)] | first | .labels // [] | .[].name')
-          if grep -qxF terraform-destroy <<<"$labels"; then
+          if grep -qxF terraform-destroy "$RUNNER_TEMP/labels.txt"; then
             echo "::notice::The merged pull request has the label terraform-destroy: the deletes are applied"
           else
             echo "::error::The plan deletes what is listed above, and no merged pull request for $SHA has the label terraform-destroy: nothing is applied"
