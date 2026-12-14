@@ -1,4 +1,0 @@
-{
-  "category": "changed",
-  "change": "terraform.yml applies a plan that imports only if it changes nothing else, unless the merged pull request has the label terraform-adopt; with the new input ownership it also runs pubhost terraform ownership; both run pubhost's own files at the workflow's own commit (job.workflow_sha)"
-}

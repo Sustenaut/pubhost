@@ -2,7 +2,7 @@
   "claims": {
     "identity": {
       "class": "archival",
-      "content": "pubhost 0.4.0 is released as v0.4.0 from commit 0092991d80370116d97e7561df86e79ac5b414be.",
+      "content": "pubhost 0.5.0 is released as v0.5.0 from commit a86aa1551404a2c282f71ee01f80ec6aea1db3c6.",
       "data": {
         "columns": [
           {
@@ -27,25 +27,25 @@
         "rows": [
           [
             "pubhost",
-            "0.4.0",
+            "0.5.0",
             "pubhost --version",
-            "pubhost 0.4.0",
-            "v0.4.0",
-            "0092991d80370116d97e7561df86e79ac5b414be"
+            "pubhost 0.5.0",
+            "v0.5.0",
+            "a86aa1551404a2c282f71ee01f80ec6aea1db3c6"
           ]
         ]
       },
-      "scope": "the published release v0.4.0 of pubhost",
+      "scope": "the published release v0.5.0 of pubhost",
       "sources": [
         {
           "ref": "pubhost",
-          "revision": "0092991d80370116d97e7561df86e79ac5b414be"
+          "revision": "a86aa1551404a2c282f71ee01f80ec6aea1db3c6"
         }
       ]
     },
     "release": {
       "class": "archival",
-      "content": "pubhost 0.4.0 was released on 2026-12-01 from commit 0092991d80370116d97e7561df86e79ac5b414be with these changes.",
+      "content": "pubhost 0.5.0 was released on 2026-12-14 from commit a86aa1551404a2c282f71ee01f80ec6aea1db3c6 with these changes.",
       "data": {
         "columns": [
           {
@@ -57,24 +57,44 @@
         ],
         "rows": [
           [
+            "internal",
+            "Move GitHub Actions to their latest releases"
+          ],
+          [
+            "internal",
+            "Move GitHub Actions to their latest releases"
+          ],
+          [
+            "added",
+            "pubhost terraform imports fails a plan that imports and changes anything else; pubhost terraform ownership fails a plan that changes what a stack's ownership file gives to another repository, to a move in flight (unless the merged pull request's label terraform-move:NAME names it) or to a finished move"
+          ],
+          [
             "changed",
-            "terraform.yml takes the environment's secret PUBSEC_VALUES (pubsec ci-values), and where it is there runs ./pubsec run with it alone: each value in it masked in the log, no Bitwarden token read and no bws installed; without it, BWS_ACCESS_TOKEN as before"
+            "terraform.yml applies a plan that imports only if it changes nothing else, unless the merged pull request has the label terraform-adopt; with the new input ownership it also runs pubhost terraform ownership; both run pubhost's own files at the workflow's own commit (job.workflow_sha)"
+          ],
+          [
+            "added",
+            "pubhost terraform moves and actions/terraform-moves hold a pull request's Terraform files to the stack's ownership file before the merge; pubhost terraform release lets a move's pull request forget only what the target repository's last deployed commit imports"
+          ],
+          [
+            "changed",
+            "pubhost terraform moves refuses an ownership file whose moving entry lacks a literal address, its `to` in the target stack or the resource's `id`, so no move starts that its release could not finish"
           ]
         ]
       },
       "depends": [
         "#identity"
       ],
-      "scope": "the published release v0.4.0 of pubhost",
+      "scope": "the published release v0.5.0 of pubhost",
       "sources": [
         {
           "ref": "pubhost",
-          "revision": "0092991d80370116d97e7561df86e79ac5b414be"
+          "revision": "a86aa1551404a2c282f71ee01f80ec6aea1db3c6"
         }
       ]
     }
   },
-  "created": "2026-12-01T00:00:00Z",
+  "created": "2026-12-14T00:00:00Z",
   "sections": [
     {
       "heading": "Identity",
