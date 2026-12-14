@@ -1,0 +1,97 @@
+# Holds a pull request's Terraform files to the stack's ownership file before
+# the merge (`pubhost terraform moves`, README, "Terraform from CI"), so a
+# change to what another repository or another move holds is stopped while it
+# is still a pull request. terraform.yml's checks of the real plan stay the
+# authority after the merge; this sees no for_each or count.
+#
+# A move's own pull request carries the label terraform-move:NAME. When it adds
+# `removed` blocks, the release is checked as well (`pubhost terraform
+# release`): it must forget exactly what the move lists, and the target
+# repository's files at the commit its environment terraform last deployed
+# successfully must import each address the move names as its `to`. Reading
+# the target needs a token that can read its repository and deployments: give
+# one (a GitHub App's, minted in this workflow from secrets of this repository)
+# as `token`. It is never needed for other pull requests.
+#
+# A workflow of the stack's repository, run for pull requests and the merge
+# queue and made a required check:
+#
+#   name: terraform-moves
+#   on:
+#     pull_request: { types: [opened, synchronize, reopened, labeled, unlabeled] }
+#     merge_group:
+#   permissions: { contents: read }
+#   jobs:
+#     moves:
+#       runs-on: ubuntu-latest
+#       steps:
+#         - uses: actions/checkout@<commit> # vX
+#         - uses: Sustenaut/pubhost/actions/terraform-moves@<commit> # vX.Y.Z
+#           with:
+#             ownership: infra/ownership.json
+#             token: ${{ steps.app.outputs.token }}
+#
+# In the merge queue the pull request's labels are not in the event, so the
+# check passes there: the pull request's own run decided.
+name: terraform-moves
+description: Fail a pull request whose Terraform files touch what the ownership file gives to another repository or move, or that releases a move before its target has imported it.
+
+inputs:
+  ownership:
+    description: The stack's ownership file, from the repository's root.
+    required: true
+  token:
+    description: A token that reads the move's target repository and its deployments; only a release needs it.
+    default: ''
+  environment:
+    description: The environment the target's terraform.yml deploys in.
+    default: terraform
+
+runs:
+  using: composite
+  steps:
+    - name: Does the change keep to what the stack owns?
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE: ${{ github.event.pull_request.base.sha }}
+        LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        OWNERSHIP: ${{ inputs.ownership }}
+        REPO: ${{ github.repository }}
+        TOKEN: ${{ inputs.token }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        ACTION_PATH: ${{ github.action_path }}
+      run: |
+        fail() { echo "::error::$1"; exit 1; }
+        if [[ "$EVENT" != pull_request ]]; then
+          echo "::notice::$EVENT: the pull request's own run decided"
+          exit 0
+        fi
+        git cat-file -e "$BASE^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$BASE"
+        script="$ACTION_PATH/../../src/pubhost/terraform_pr.py"
+        move=$(jq -r '.[] | select(startswith("terraform-move:")) | ltrimstr("terraform-move:")' <<<"$LABELS" | head -n 1)
+        args=(--ownership "$OWNERSHIP" --repository "$REPO")
+        [[ -z "$move" ]] || args+=(--move "$move")
+        python3 "$script" moves "${args[@]}" "$BASE" HEAD
+
+        # A release: the move's pull request that adds removed blocks.
+        [[ -n "$move" ]] || exit 0
+        git diff "$BASE" HEAD -- '*.tf' | grep -Eq '^\+[[:space:]]*removed[[:space:]]*\{' || exit 0
+        [[ "$move" =~ ^[a-z0-9][a-z0-9-]*$ ]] || fail "terraform-move:$move is not a move's name"
+        target=$(jq -r --arg move "$move" '[.owners[] | select(.state == "moving" and .move == $move) | .owner] | unique | if length == 1 then .[0] else "" end' "$OWNERSHIP")
+        [[ "$target" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "the move $move names no single target repository in $OWNERSHIP"
+        [[ -n "$TOKEN" ]] || fail "a release reads $target: give this action a token that can"
+        export GH_TOKEN="$TOKEN"
+        # The newest deployment to the environment whose newest status is success.
+        sha=""
+        for deployment in $(gh api "repos/$target/deployments?environment=$ENVIRONMENT&per_page=20" --jq '.[] | "\(.id):\(.sha)"'); do
+          state=$(gh api "repos/$target/deployments/${deployment%%:*}/statuses?per_page=1" --jq '.[0].state // ""')
+          if [[ "$state" == success ]]; then sha=${deployment#*:}; break; fi
+        done
+        [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || fail "$target has no successful deployment to $ENVIRONMENT: its imports have not applied"
+        echo "$target last deployed $sha to $ENVIRONMENT"
+        dir="$RUNNER_TEMP/terraform-moves-target"
+        rm -rf "$dir" && mkdir -p "$dir"
+        gh api "repos/$target/tarball/$sha" > "$RUNNER_TEMP/target.tgz"
+        tar -xzf "$RUNNER_TEMP/target.tgz" -C "$dir" --wildcards '*.tf'
+        python3 "$script" release --ownership "$OWNERSHIP" --move "$move" --target "$dir" "$BASE" HEAD

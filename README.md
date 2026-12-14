@@ -544,6 +544,24 @@ jobs:
   with `removed { lifecycle { destroy = false } }` under the move's label,
   and mark them `moved`. Both checks run pubhost's own files at the commit
   this workflow runs from (`job.workflow_sha`).
+- `actions/terraform-moves` holds a pull request to the ownership file
+  before the merge, as `ownership` holds the plan after it (`pubhost
+  terraform moves BASE HEAD --ownership FILE --repository OWNER/REPO
+  [--move NAME]`). It reads files, not a plan: a `resource` block added,
+  removed or changed touches every instance of that resource; the addresses
+  `import`, `removed` and `moved` blocks name are checked as written, and
+  one it cannot read (an expression) fails the check. On a move's pull
+  request that adds `removed` blocks it also checks the release (`pubhost
+  terraform release`): the blocks forget exactly what the move lists, and
+  the target repository's files at the commit its environment `terraform`
+  last deployed successfully import each address the move names as its
+  `to`, with the resource's `id` the entry names (two extra keys; the id is
+  the source plan JSON's `before.id`), so a resource is never forgotten
+  because something else was imported in its place. Reading the target needs a token for its
+  repository and deployments, minted in the workflow from this repository's
+  own secrets; no other pull request needs it. Require its job like
+  `terraform-deletes`'s; in the merge queue it passes, as the pull
+  request's own run decided.
 - `actions/terraform-deletes` checks a pull request for that label before the merge, so
   `terraform.yml` does not find out after it. It reads no plan: `pubhost
   terraform deletes BASE HEAD` compares the `.tf` files of the pull
