@@ -24,8 +24,10 @@ changed, is held to the ownership file as `ownership` holds a plan:
 `removed` block it adds must be for an address the move lists, every address
 the move lists must be removed, and the target stack's files at the commit
 its environment terraform last deployed (DIR, which the workflow fetches)
-must import exactly the move's `to` addresses. So the source forgets nothing
-the target has not taken over.
+must import each of the move's `to` addresses with the entry's `id` (the
+resource's id, as the source plan's JSON has it in `before.id`). So the
+source forgets nothing the target has not taken over, and never a resource
+the target imported something else in place of.
 
 Only the standard library is used, so an action can run this file directly.
 """
@@ -194,20 +196,22 @@ def release(base: str, head: str, ownership_path: Path, move: str, target: Path)
               if isinstance(item, dict) and item.get("state") == "moving" and item.get("move") == move]
     if not listed:
         tfm.fail(f"the ownership file lists nothing as moving by the move {move}")
-    if any(not isinstance(item.get("to"), str) or "*" in item["address"] for item in listed):
-        tfm.fail(f"each address the move {move} lists is literal and names its `to` in the target stack")
+    if any(not isinstance(item.get("to"), str) or not isinstance(item.get("id"), str) or not item["id"]
+           or "*" in item["address"] for item in listed):
+        tfm.fail(f"each address the move {move} lists is literal and names its `to` in the target stack "
+                 f"and the resource's `id`")
     sources = {item["address"] for item in listed}
-    wanted = {address(item["to"], "move's to") for item in listed}
+    wanted = {(address(item["to"], "move's to"), item["id"]) for item in listed}
     _, forgets = touched(base, head)
     target = tfm.confined(target, "the target's files")
     imported = set()
     for path in sorted(target.rglob("*.tf")):
         for kind, values, _ in blocks(path.read_text(encoding="utf-8")):
             if kind == "import" and "to" in values:
-                imported.add(address(values["to"], kind))
+                imported.add((address(values["to"], kind), values.get("id", "").strip('"')))
     issues = [f"removes {name}, which the move {move} does not list" for name in sorted(set(forgets) - sources)]
     issues += [f"does not remove {name}, which the move {move} lists" for name in sorted(sources - set(forgets))]
-    issues += [f"the target's deployed files do not import {name}" for name in sorted(wanted - imported)]
+    issues += [f"the target's deployed files do not import {name} as {id_}" for name, id_ in sorted(wanted - imported)]
     if not issues:
         print(f"The move {move} releases {len(sources)}, and the target's deployed commit imports each.")
         return 0

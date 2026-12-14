@@ -14,7 +14,7 @@ Feature: pubhost terraform moves and release check a pull request's files agains
       {"version": 1,
        "owners": [
          {"address": "example_alert.uptime[\"auth\"]", "owner": "Example/auth", "state": "moving",
-          "move": "sla-auth", "to": "module.sla.example_alert.uptime[\"auth\"]"},
+          "move": "sla-auth", "to": "module.sla.example_alert.uptime[\"auth\"]", "id": "projects/p/alertPolicies/1"},
          {"address": "example_bucket.data*", "owner": "Example/data", "state": "owned"},
          {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
       """
@@ -163,7 +163,7 @@ Feature: pubhost terraform moves and release check a pull request's files agains
       """
     When I run "pubhost terraform release base head --ownership ownership.json --move sla-auth --target target"
     Then it fails
-    And stderr mentions "the target's deployed files do not import module.sla.example_alert.uptime[\"auth\"]"
+    And stderr mentions "the target's deployed files do not import module.sla.example_alert.uptime[\"auth\"] as projects/p/alertPolicies/1"
 
   Scenario: A release that forgets more than its move lists fails
     Given a file "infra/moves.tf" holding:
@@ -193,3 +193,25 @@ Feature: pubhost terraform moves and release check a pull request's files agains
     When I run "pubhost terraform release base head --ownership ownership.json --move sla-auth --target target"
     Then it fails
     And stderr mentions "removes example_topic.incidents, which the move sla-auth does not list"
+
+  Scenario: A release fails when the target imported another resource under the address
+    Given a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime["auth"]
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    And a file "target/infra/imports.tf" holding:
+      """
+      import {
+        to = module.sla.example_alert.uptime["auth"]
+        id = "projects/p/alertPolicies/2"
+      }
+      """
+    When I run "pubhost terraform release base head --ownership ownership.json --move sla-auth --target target"
+    Then it fails
+    And stderr mentions "do not import module.sla.example_alert.uptime[\"auth\"] as projects/p/alertPolicies/1"

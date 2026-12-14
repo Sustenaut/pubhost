@@ -555,7 +555,9 @@ jobs:
   terraform release`): the blocks forget exactly what the move lists, and
   the target repository's files at the commit its environment `terraform`
   last deployed successfully import each address the move names as its
-  `to` (an entry's extra key). Reading the target needs a token for its
+  `to`, with the resource's `id` the entry names (two extra keys; the id is
+  the source plan JSON's `before.id`), so a resource is never forgotten
+  because something else was imported in its place. Reading the target needs a token for its
   repository and deployments, minted in the workflow from this repository's
   own secrets; no other pull request needs it. Require its job like
   `terraform-deletes`'s; in the merge queue it passes, as the pull
