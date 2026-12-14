@@ -4,7 +4,8 @@
     {
       "plugin": "bitwarden.secrets",
       "paths": [
-        ".github/workflows/terraform.yml"
+        ".github/workflows/terraform.yml",
+        "pubrules.json"
       ],
       "mode": "required"
     },
