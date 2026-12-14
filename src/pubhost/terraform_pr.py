@@ -46,7 +46,7 @@ except ImportError:  # run as a file, beside them
 
 RESOURCE = re.compile(r'^[ \t]*resource[ \t]+"([^"]+)"[ \t]+"([^"]+)"[ \t]*\{', re.MULTILINE)
 BLOCK = re.compile(r"^[ \t]*(import|removed|moved)[ \t]*\{", re.MULTILINE)
-ATTRIBUTE = re.compile(r"^[ \t]*(to|from|id)[ \t]*=[ \t]*(.+?)[ \t]*$", re.MULTILINE)
+ATTRIBUTE = re.compile(r"^[ \t]*(to|from|id)[ \t]*=([^\n]*)", re.MULTILINE)
 KEY = r'\[(?:"[^"\\]*"|[0-9]+)\]'
 NAME = r"[A-Za-z_][A-Za-z0-9_-]*"
 ADDRESS = re.compile(rf"(?:module\.{NAME}(?:{KEY})?\.)*{NAME}\.{NAME}(?:{KEY})?")
@@ -89,7 +89,7 @@ def blocks(text: str) -> list[tuple[str, dict[str, str], bool]]:
     found = []
     for match in BLOCK.finditer(text):
         body = text[match.end():body_end(text, match.end() - 1)]
-        values = {name: value for name, value in ATTRIBUTE.findall(body)}
+        values = {name: value.strip() for name, value in ATTRIBUTE.findall(body)}
         found.append((match.group(1), values, bool(tfd.KEEPS.search(body))))
     return found
 
