@@ -526,9 +526,9 @@ jobs:
   ```json
   {"version": 1,
    "owners": [
-     {"address": "google_monitoring_alert_policy.sla_uptime[\"auth\"]",
+     {"address": "example_alert.uptime[\"auth\"]",
       "owner": "Example/auth", "state": "moving", "move": "sla-auth"},
-     {"address": "google_monitoring_*", "owner": "Example/infra", "state": "owned"}]}
+     {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
   ```
 
   A plan is applied only if it changes nothing another repository owns,

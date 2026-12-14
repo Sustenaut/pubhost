@@ -16,9 +16,9 @@ whom, in order, the first match deciding:
 
     {"version": 1,
      "owners": [
-       {"address": "google_monitoring_alert_policy.sla_uptime[\\"auth\\"]",
+       {"address": "example_alert.uptime[\\"auth\\"]",
         "owner": "Example/auth", "state": "moving", "move": "sla-auth"},
-       {"address": "google_monitoring_*", "owner": "Example/infra", "state": "owned"}]}
+       {"address": "example_*", "owner": "Example/infra", "state": "owned"}]}
 
 An address is matched whole; `*` stands for any run of characters, nothing
 else is special. A state is `owned` (by `owner`), `moving` (to `owner`, by the
