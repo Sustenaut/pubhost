@@ -21,8 +21,10 @@ changed, is held to the ownership file as `ownership` holds a plan:
 - an address in such a block that cannot be read stops the check.
 
 `release`: the move's own pull request that forgets what it moves. Each
-`removed` block it adds must be for an address the move lists, every address
-the move lists must be removed, and the target stack's files at the commit
+`removed` block it adds must be for an address the move lists (a whole
+resource, as Terraform's removed block names one, stands for each instance of
+it the move lists, and must stand for one at least), every address the move
+lists must be removed, and the target stack's files at the commit
 its environment terraform last deployed (DIR, which the workflow fetches)
 must import each of the move's `to` addresses with the entry's `id` (the
 resource's id, as the source plan's JSON has it in `before.id`). So the
@@ -187,8 +189,17 @@ def moves(base: str, head: str, ownership_path: Path, repository: str, move: str
                for item in data.get("owners") or []
                if isinstance(item, dict) and item.get("state") == "moving" and incomplete(item)]
     for name in forgets:
-        entry = tfm.owner_of(name, owners)
-        if entry is None or entry.state != "moving" or entry.move != move:
+        if "[" in name:
+            entry = tfm.owner_of(name, owners)
+            released = entry is not None and entry.state == "moving" and entry.move == move
+        else:
+            # Terraform's removed block names a whole resource (no instance key), which forgets
+            # every instance: each entry that can name one must be this move's, or the
+            # stack's own (whose instances terraform.yml's ownership gate holds at apply).
+            covering = [e for e in owners if overlaps(name, e)
+                        and not (e.state == "owned" and e.owner == repository)]
+            released = bool(covering) and all(e.state == "moving" and e.move == move for e in covering)
+        if not released:
             issues.append(f"removed from {name}: only a move releases an address, and no move under "
                           f"{move or 'this change'} lists it as moving")
     if not issues:
@@ -214,14 +225,23 @@ def release(base: str, head: str, ownership_path: Path, move: str, target: Path)
                  f"and the resource's `id`")
     sources = {item["address"] for item in listed}
     wanted = {(address(item["to"], "move's to"), item["id"]) for item in listed}
-    _, forgets = touched(base, head)
+    _, written = touched(base, head)
+    # A removed block names a whole resource, as Terraform requires, or one instance: a whole
+    # resource forgets every instance of it the move lists, and must forget at least one.
+    forgets, issues = [], []
+    for name in written:
+        covered = [s for s in sorted(sources) if s == name or s.startswith(name + "[")]
+        if covered:
+            forgets += covered
+        else:
+            forgets.append(name)
     target = tfm.confined(target, "the target's files")
     imported = set()
     for path in sorted(target.rglob("*.tf")):
         for kind, values, _ in blocks(path.read_text(encoding="utf-8")):
             if kind == "import" and "to" in values:
                 imported.add((address(values["to"], kind), values.get("id", "").strip('"')))
-    issues = [f"removes {name}, which the move {move} does not list" for name in sorted(set(forgets) - sources)]
+    issues += [f"removes {name}, which the move {move} does not list" for name in sorted(set(forgets) - sources)]
     issues += [f"does not remove {name}, which the move {move} lists" for name in sorted(sources - set(forgets))]
     issues += [f"the target's deployed files do not import {name} as {id_}" for name, id_ in sorted(wanted - imported)]
     if not issues:
