@@ -228,3 +228,116 @@ Feature: pubhost terraform moves and release check a pull request's files agains
     When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra"
     Then it fails
     And stderr mentions "the ownership file lists example_alert.uptime* as moving by sla-auth without a literal address, its `to` in the target stack and the resource's `id`"
+
+  Scenario: A release may name the whole resource, as Terraform's removed block must
+    Given a file "infra/main.tf" holding:
+      """
+      resource "example_topic" "incidents" {
+        name = "incidents"
+      }
+      """
+    And a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    And a file "target/infra/imports.tf" holding:
+      """
+      import {
+        to = module.sla.example_alert.uptime["auth"]
+        id = "projects/p/alertPolicies/1"
+      }
+      """
+    When I run "pubhost terraform release base head --ownership ownership.json --move sla-auth --target target"
+    Then it succeeds
+    And it prints "The move sla-auth releases 1, and the target's deployed commit imports each."
+
+  Scenario: The move's pull request may forget the whole resource its entries name
+    Given a file "infra/main.tf" holding:
+      """
+      resource "example_topic" "incidents" {
+        name = "incidents"
+      }
+      """
+    And a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra --move sla-auth"
+    Then it succeeds
+
+  Scenario: Forgetting a whole resource outside its move fails
+    Given a file "infra/main.tf" holding:
+      """
+      resource "example_topic" "incidents" {
+        name = "incidents"
+      }
+      """
+    And a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra"
+    Then it fails
+    And stderr mentions "removed from example_alert.uptime: only a move releases an address"
+
+  Scenario: Forgetting a whole resource that another repository owns part of fails
+    Given a file "infra/data.tf" holding:
+      """
+      removed {
+        from = example_bucket.data_store
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra --move sla-auth"
+    Then it fails
+    And stderr mentions "removed from example_bucket.data_store: only a move releases an address"
+
+  Scenario: Forgetting a whole resource fails when the stack keeps one of its instances
+    Given a file "ownership.json" holding:
+      """
+      {"version": 1,
+       "owners": [
+         {"address": "example_alert.uptime[\"auth\"]", "owner": "Example/auth", "state": "moving",
+          "move": "sla-auth", "to": "module.sla.example_alert.uptime[\"auth\"]", "id": "projects/p/alertPolicies/1"},
+         {"address": "example_alert.uptime[\"maps\"]", "owner": "Example/infra", "state": "owned"}]}
+      """
+    And a file "infra/main.tf" holding:
+      """
+      resource "example_topic" "incidents" {
+        name = "incidents"
+      }
+      """
+    And a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra --move sla-auth"
+    Then it fails
+    And stderr mentions "removed from example_alert.uptime: only a move releases an address"

@@ -1,0 +1,4 @@
+{
+  "category": "fixed",
+  "change": "pubhost terraform moves and release take a removed block that names a whole resource, the only form Terraform accepts (it rejects instance keys): it stands for each instance of it the move lists, and is refused when another repository or move, or a literal entry the stack keeps, holds any instance of it"
+}

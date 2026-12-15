@@ -542,7 +542,11 @@ jobs:
   one stack to another without deleting them: mark them `moving`, import
   them in the other stack (a plan of imports alone), then forget them here
   with `removed { lifecycle { destroy = false } }` under the move's label,
-  and mark them `moved`. Both checks run pubhost's own files at the commit
+  and mark them `moved`. Terraform's `removed` block names a whole resource
+  (`from = T.N`, no instance key), which forgets every instance of it: the
+  checks take that as forgetting each instance the move lists, refuse it when
+  another repository or move holds any of the resource, and leave the
+  instances no entry names to the apply's ownership gate, which sees them. Both checks run pubhost's own files at the commit
   this workflow runs from (`job.workflow_sha`).
 - `actions/terraform-moves` holds a pull request to the ownership file
   before the merge, as `ownership` holds the plan after it (`pubhost
