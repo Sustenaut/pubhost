@@ -312,3 +312,32 @@ Feature: pubhost terraform moves and release check a pull request's files agains
     When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra --move sla-auth"
     Then it fails
     And stderr mentions "removed from example_bucket.data_store: only a move releases an address"
+
+  Scenario: Forgetting a whole resource fails when the stack keeps one of its instances
+    Given a file "ownership.json" holding:
+      """
+      {"version": 1,
+       "owners": [
+         {"address": "example_alert.uptime[\"auth\"]", "owner": "Example/auth", "state": "moving",
+          "move": "sla-auth", "to": "module.sla.example_alert.uptime[\"auth\"]", "id": "projects/p/alertPolicies/1"},
+         {"address": "example_alert.uptime[\"maps\"]", "owner": "Example/infra", "state": "owned"}]}
+      """
+    And a file "infra/main.tf" holding:
+      """
+      resource "example_topic" "incidents" {
+        name = "incidents"
+      }
+      """
+    And a file "infra/moves.tf" holding:
+      """
+      removed {
+        from = example_alert.uptime
+        lifecycle {
+          destroy = false
+        }
+      }
+      """
+    And a commit tagged "head"
+    When I run "pubhost terraform moves base head --ownership ownership.json --repository Example/infra --move sla-auth"
+    Then it fails
+    And stderr mentions "removed from example_alert.uptime: only a move releases an address"

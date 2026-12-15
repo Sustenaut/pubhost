@@ -194,10 +194,11 @@ def moves(base: str, head: str, ownership_path: Path, repository: str, move: str
             released = entry is not None and entry.state == "moving" and entry.move == move
         else:
             # Terraform's removed block names a whole resource (no instance key), which forgets
-            # every instance: each entry that can name one must be this move's, or the
-            # stack's own (whose instances terraform.yml's ownership gate holds at apply).
+            # every instance: each entry that can name one must be this move's, or a pattern of
+            # the stack's own (whose instances terraform.yml's ownership gate holds at apply).
+            # A literal instance the stack keeps would be forgotten, so it refuses here.
             covering = [e for e in owners if overlaps(name, e)
-                        and not (e.state == "owned" and e.owner == repository)]
+                        and not (e.state == "owned" and e.owner == repository and "*" in e.address)]
             released = bool(covering) and all(e.state == "moving" and e.move == move for e in covering)
         if not released:
             issues.append(f"removed from {name}: only a move releases an address, and no move under "
