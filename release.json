@@ -19,5 +19,11 @@
     "check": "pubhost --version"
   },
   "install": "pip install https://github.com/Sustenaut/pubhost/releases/download/{tag}/pubhost-{version}-py3-none-any.whl, beside the pubrules it names",
-  "key": "pub:sha2-256:c6kujsxhzx4pg7qklemhmfozkcfehbb5jo7mwewks3hh2dldvyyq"
+  "key": "pub:sha2-256:c6kujsxhzx4pg7qklemhmfozkcfehbb5jo7mwewks3hh2dldvyyq",
+  "keys": {
+    "schryer": [
+      "pub:sha2-256:c6kujsxhzx4pg7qklemhmfozkcfehbb5jo7mwewks3hh2dldvyyq",
+      "pub:sha2-384:v3dkzqsesm5xekmxefqpjv264phykbobsz6wxm2iad7zhnxtmj6jzw5cbj6obxyspl2cq4wzxv7tk"
+    ]
+  }
 }
