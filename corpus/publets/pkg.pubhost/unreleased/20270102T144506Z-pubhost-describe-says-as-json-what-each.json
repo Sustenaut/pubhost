@@ -1,0 +1,4 @@
+{
+  "category": "added",
+  "change": "pubhost --describe says as JSON what each command takes and who it is for; the help no longer lists terraform imports, ownership and release, which only CI runs and which still work"
+}

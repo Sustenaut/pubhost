@@ -15,7 +15,9 @@ authors = [{ name = "David Schryer", email = "schryer@gmail.com" }]
 # and `pubhost dns check` reads (README, "What pubhost takes from pubrules").
 # The floor is the oldest pubrules pubhost works with; tests/requirements.lock
 # pins the one it is tested with.
-dependencies = ["pubrules>=0.50.1"]
+# pubcli reads the command line. uvx resolves these anew at every run, so its next
+# minor version waits for a release of pubhost that was tested with it.
+dependencies = ["pubcli>=0.3.0,<0.4", "pubrules>=0.50.1"]
 
 [project.urls]
 Repository = "https://github.com/Sustenaut/pubhost"

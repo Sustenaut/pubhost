@@ -24,6 +24,11 @@ import subprocess
 import sys
 from pathlib import PurePosixPath
 
+try:
+    from .terraform_moves import fail
+except ImportError:  # run as a file, beside it
+    from terraform_moves import fail  # type: ignore[no-redef]
+
 BLOCK = re.compile(r'^[ \t]*(resource|module)[ \t]+"([^"]+)"(?:[ \t]+"([^"]+)")?[ \t]*\{', re.MULTILINE)
 MOVED = re.compile(r"^[ \t]*moved[ \t]*\{(.*?)^\}", re.MULTILINE | re.DOTALL)
 REMOVED = re.compile(r"^[ \t]*removed[ \t]*\{(.*?)^\}", re.MULTILINE | re.DOTALL)
@@ -127,7 +132,7 @@ HASH = re.compile(r"[0-9a-f]{40,64}")
 def checked(revision: str) -> str:
     """A revision, as REVISION allows; anything else stops the check."""
     if not REVISION.fullmatch(revision):
-        sys.exit(f"pubhost: {revision!r} is not a revision")
+        fail(f"{revision!r} is not a revision", "usage")
     return revision
 
 
@@ -139,15 +144,17 @@ def commit(revision: str) -> str:
     done = subprocess.run(["git", "cat-file", "--batch-check=%(objecttype) %(objectname)"],
                           input=f"{checked(revision)}^{{commit}}\n", capture_output=True, text=True, check=False)
     kind, _, sha = done.stdout.strip().partition(" ")
-    if done.returncode or kind != "commit" or not HASH.fullmatch(sha):
-        sys.exit(f"pubhost: {revision!r} does not name a commit")
+    if done.returncode:
+        fail(f"git cannot read this directory's repository: {done.stderr.strip()}", "missing")
+    if kind != "commit" or not HASH.fullmatch(sha):
+        fail(f"{revision!r} does not name a commit", "usage")
     return sha
 
 
 def git(*args: str) -> str:
     done = subprocess.run(["git", *args], capture_output=True, text=True, check=False)
     if done.returncode:
-        sys.exit(f"pubhost: git {' '.join(args)}: {done.stderr.strip()}")
+        fail(f"git {' '.join(args)}: {done.stderr.strip()}", "unavailable")
     return done.stdout
 
 

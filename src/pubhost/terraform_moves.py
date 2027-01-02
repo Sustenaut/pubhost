@@ -54,29 +54,43 @@ REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 MOVE = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
-def fail(message: str) -> NoReturn:
-    sys.exit(f"pubhost: {message}")
+class Refused(SystemExit):
+    """What ends a check before it has an answer. A file run on its own prints it and ends with 1;
+    cli.py takes `said` and `kind` and ends with pubcli's exit code for that kind: "usage" (the
+    command line), "missing" (an input that isn't there), "data" (an input that isn't what it
+    should be), "config" (pubrules.json) or "unavailable" (a program or service it needs)."""
+
+    def __init__(self, said: str, kind: str) -> None:
+        super().__init__(f"pubhost: {said}")
+        self.said = said
+        self.kind = kind
+
+
+def fail(message: str, kind: str = "data") -> NoReturn:
+    raise Refused(message, kind)
 
 
 def confined(path: Path | str, what: str) -> Path:
     """A path given on the command line, which must lie in the working
     directory or a temporary directory (the runner's included); anything else
-    stops the check. The same rule as pubhost's cli.confined, repeated so this
-    file runs alone."""
+    stops the check. A copy of pubrules' paths.confined (pubrules 0.34.0), so that
+    this file runs alone."""
     bases = [Path.cwd(), Path(tempfile.gettempdir())]
     if os.environ.get("RUNNER_TEMP"):
         bases.append(Path(os.environ["RUNNER_TEMP"]))
     resolved = Path(path).resolve()
     if any(resolved.is_relative_to(base.resolve()) for base in bases):
         return resolved
-    fail(f"{what} ({path}) must be in the working directory or a temporary directory")
+    fail(f"{what} ({path}) must be in the working directory or a temporary directory", "usage")
 
 
 def read_json(path: Path, what: str) -> dict:
     path = confined(path, what)
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError) as error:
+    except OSError as error:
+        fail(f"{what} {path}: {error.strerror}", "missing")
+    except ValueError as error:
         fail(f"{what} {path}: {error}")
     if not isinstance(data, dict):
         fail(f"{what} {path}: not a JSON object")
@@ -110,7 +124,10 @@ class Change:
 
 def changes(plan: dict) -> list[Change]:
     found = []
-    for item in plan.get("resource_changes") or []:
+    items = plan.get("resource_changes") or []
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        fail("the plan is not `terraform show -json`'s output: its resource_changes is no list of changes")
+    for item in items:
         change = item.get("change") or {}
         before = change.get("before") if isinstance(change.get("before"), dict) else {}
         found.append(Change(
@@ -201,9 +218,9 @@ def problems(change: Change, owners: list[Entry], repository: str, move: str | N
 
 def ownership(plan_path: Path, ownership_path: Path, repository: str, move: str | None) -> int:
     if not REPOSITORY.fullmatch(repository):
-        fail(f"--repository {repository!r} is not OWNER/REPO")
+        fail(f"--repository {repository!r} is not OWNER/REPO", "usage")
     if move is not None and not MOVE.fullmatch(move):
-        fail(f"--move {move!r} is not a move's name")
+        fail(f"--move {move!r} is not a move's name", "usage")
     owners = entries(ownership_path)
     found = [p for c in changes(read_json(plan_path, "the plan")) if c.changes
              for p in problems(c, owners, repository, move)]

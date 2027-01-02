@@ -39,6 +39,8 @@ from typing import Any
 
 from pubrules.api import HOSTING_SEP, dnskey, hosting_settings
 
+from .terraform_moves import Refused, fail
+
 TIMEOUT = 30
 RDATA = 4  # the fields of a record dig prints before its value: owner, TTL, class, type
 KEY_FIELDS = 3  # a DNSKEY's flags, protocol and algorithm, before its key
@@ -70,20 +72,20 @@ class Answer:
 def tool(name: str) -> str:
     found = shutil.which(name)
     if not found:
-        sys.exit(f"pubhost: dns check needs {name}, from BIND 9 (such as Debian's bind9-dnsutils)")
+        fail(f"dns check needs {name}, from BIND 9 (such as Debian's bind9-dnsutils)", "unavailable")
     return found
 
 
 def checked(name: str) -> str:
     """An absolute name, as NAME allows; anything else stops the check."""
     if not NAME.fullmatch(name) or len(name) > LONGEST:
-        sys.exit(f"pubhost: {name!r} is not a DNS name pubhost dns check asks about")
+        fail(f"{name!r} is not a DNS name pubhost dns check asks about", "usage")
     return name
 
 
 def checked_type(rtype: str) -> str:
     if not TYPE.fullmatch(rtype):
-        sys.exit(f"pubhost: {rtype!r} is not a DNS record type, such as A or MX")
+        fail(f"{rtype!r} is not a DNS record type, such as A or MX", "usage")
     return rtype
 
 
@@ -170,8 +172,8 @@ def rrsets(zone: dict[str, Any], providers: dict[str, Any], extra: list[str]) ->
     for record in extra:
         name, _, rtype = record.rpartition("/")
         if not name or not rtype:
-            sys.exit(f"pubhost: --record {record} must be NAME/TYPE, the name relative to the zone "
-                     "(\"@\" for the apex), such as www/A")
+            fail(f"--record {record} must be NAME/TYPE, the name relative to the zone "
+                 "(\"@\" for the apex), such as www/A", "usage")
         wanted.append((name, checked_type(rtype.upper())))
     return list(dict.fromkeys(wanted))
 
@@ -279,22 +281,27 @@ def read_config(root: Path) -> dict[str, Any]:
     """pubrules.json, as JSON; its hosting block is checked by pubrules.api.hosting_settings."""
     path = root / "pubrules.json"
     if not path.is_file():
-        sys.exit(f"pubhost: no pubrules.json in {root}; dns check reads its hosting block")
+        fail(f"no pubrules.json in {root}; dns check reads its hosting block", "missing")
     try:
         config = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as e:
-        sys.exit(f"pubhost: pubrules.json is not JSON: {e}")
+    except ValueError as e:
+        fail(f"pubrules.json is not JSON: {e}", "config")
     if not isinstance(config, dict):
-        sys.exit("pubhost: pubrules.json must be a JSON object")
+        fail("pubrules.json must be a JSON object", "config")
     return config
 
 
 def check(root: Path, zone: str, extra: list[str]) -> int:
-    hosting = hosting_settings(read_config(root))
+    try:
+        hosting = hosting_settings(read_config(root))
+    except Refused:
+        raise
+    except SystemExit as e:  # how pubrules refuses a block
+        fail(str(e.code).removeprefix("pubrules: "), "config")
     zones = hosting.get("zones", {})
     if zone not in zones:
-        sys.exit(f"pubhost: pubrules.json's hosting block has no zone {zone}; it has "
-                 f"{', '.join(sorted(zones)) or 'none'}")
+        fail(f"pubrules.json's hosting block has no zone {zone}; it has "
+             f"{', '.join(sorted(zones)) or 'none'}", "usage")
     providers = hosting.get("providers", {})
     config = zones[zone]
     servers = nameservers(zone, config, providers)

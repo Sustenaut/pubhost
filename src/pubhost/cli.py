@@ -1,116 +1,169 @@
-"""pubhost: a repository's hosting, checked live.
+"""pubhost's command line, built with pubcli: `pubhost --help` lists the commands a person or an LLM
+runs, and `pubhost --describe` every command, with what it takes and is for. None writes anything.
 
-    pubhost dns check ZONE [--record NAME/TYPE...]
-    pubhost site check DIR [--url URL]
-    pubhost terraform deletes BASE HEAD [--labelled]
-    pubhost terraform imports PLAN
-    pubhost terraform ownership PLAN --ownership FILE --repository OWNER/REPO [--move NAME]
-    pubhost terraform moves BASE HEAD --ownership FILE --repository OWNER/REPO [--move NAME]
-    pubhost terraform release BASE HEAD --ownership FILE --move NAME --target DIR
-
-Each runs in the repository's root, where pubrules.json is. The Terraform
-modules, terraform.yml and the deploy-static and docker-build actions are
-used from the repository by commit (README).
+Each runs in the repository's root, where pubrules.json is. The Terraform modules, terraform.yml and
+the actions are used from the repository by commit (README). They don't use this file: where they
+check something, they run terraform_moves.py, terraform_pr.py, terraform_deletes.py or site.py with
+nothing installed, so pubcli is imported here only and those four stay on the standard library.
 """
 
 from __future__ import annotations
 
-import argparse
-import os
+import functools
 import sys
-import tempfile
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
-from . import __version__
+from pubcli import BadData, Command, ConfigError, Context, NoInput, Program, Unavailable, UsageError
 
+from . import __version__, terraform_moves
+from .terraform_moves import Refused, confined
 
-def parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="pubhost", description=__doc__.split("\n")[0])
-    parser.add_argument("--version", action="version", version=f"pubhost {__version__}")
-    commands = parser.add_subparsers(dest="command", required=True)
-    p = commands.add_parser("dns", help="check a zone in pubrules.json's hosting block, live")
-    dns = p.add_subparsers(dest="dns_command", required=True)
-    p = dns.add_parser("check", help="every nameserver gives the same answers and, with dnssec, "
-                                     "validates alone against the pinned keys")
-    p.add_argument("zone", help="a zone in pubrules.json's hosting block, such as example.eu")
-    p.add_argument("--record", action="append", default=[], metavar="NAME/TYPE",
-                   help="another rrset to compare, such as www/A; repeat it")
-    p = commands.add_parser("terraform", help="read a change to Terraform files")
-    terraform = p.add_subparsers(dest="terraform_command", required=True)
-    p = terraform.add_parser("deletes", help="fail if a change deletes a resource or module block "
-                                             "and the pull request has no label allowing it")
-    p.add_argument("base", help="the revision the change starts from")
-    p.add_argument("head", help="the revision with the change")
-    p.add_argument("--labelled", action="store_true", help="the pull request has the label")
-    p.add_argument("--label", default="terraform-destroy", help="its name, for the messages")
-    p = terraform.add_parser("imports", help="fail if a plan that imports changes anything else")
-    p.add_argument("plan", type=Path, help="terraform show -json's output for the saved plan")
-    p = terraform.add_parser("ownership", help="fail if a plan changes what the ownership file "
-                                               "gives to another repository or to a move")
-    p.add_argument("plan", type=Path, help="terraform show -json's output for the saved plan")
-    p.add_argument("--ownership", type=Path, required=True, help="the stack's ownership file")
-    p.add_argument("--repository", required=True, help="the stack's repository, OWNER/REPO")
-    p.add_argument("--move", help="the move this change belongs to (label terraform-move:NAME)")
-    p = terraform.add_parser("moves", help="fail if a pull request's files touch what the ownership "
-                                           "file gives to another repository or to a move")
-    p.add_argument("base", help="the revision the change starts from")
-    p.add_argument("head", help="the revision with the change")
-    p.add_argument("--ownership", type=Path, required=True, help="the stack's ownership file")
-    p.add_argument("--repository", required=True, help="the stack's repository, OWNER/REPO")
-    p.add_argument("--move", help="the move this change belongs to (label terraform-move:NAME)")
-    p = terraform.add_parser("release", help="fail if a move's release forgets what the target's "
-                                             "deployed files do not import")
-    p.add_argument("base", help="the revision the change starts from")
-    p.add_argument("head", help="the revision with the change")
-    p.add_argument("--ownership", type=Path, required=True, help="the stack's ownership file")
-    p.add_argument("--move", required=True, help="the move (label terraform-move:NAME)")
-    p.add_argument("--target", type=Path, required=True,
-                   help="the target stack's Terraform files at the commit it last deployed")
-    p = commands.add_parser("site", help="check a public site's built pages")
-    site = p.add_subparsers(dest="site_command", required=True)
-    p = site.add_parser("check", help="every page names itself, has an Open Graph card with a "
-                                      "large enough image, and robots.txt lets preview bots in")
-    p.add_argument("dir", type=Path, help="the built site, such as _site")
-    p.add_argument("--url", help="the site's https:// address, to find og:image files in DIR")
-    return parser
+# Who a command is for (pubcli's RULES.md, CLI-02).
+ANYONE, MACHINE = ("person", "llm"), ("machine",)
+KINDS = {"usage": UsageError, "missing": NoInput, "data": BadData, "config": ConfigError, "unavailable": Unavailable}
+# `terraform show -json` writes a plan's sensitive values in plain text, so nobody is invited to make one.
+PLAN = "PLAN holds every sensitive value of the plan in plain text: make it in CI, where terraform.yml runs this, not on a laptop"
+
+program = Program(
+    "pubhost", __version__, summary="A repository's hosting: its zones, its site and its Terraform files, checked.",
+    examples=["pubhost dns check example.eu", "pubhost site check _site --url https://example.eu"],
+    docs="https://github.com/Sustenaut/pubhost#readme", issues="https://github.com/Sustenaut/pubhost/issues")
 
 
-# A copy of pubrules' paths.confined (pubrules 0.34.0): a path given on the
-# command line lies in the working directory or a temporary directory.
-def confined(path: Path | str, what: str) -> Path:
-    bases = [Path.cwd(), Path(tempfile.gettempdir())]
-    if os.environ.get("RUNNER_TEMP"):
-        bases.append(Path(os.environ["RUNNER_TEMP"]))
-    resolved = Path(path).resolve()
-    if any(resolved.is_relative_to(base.resolve()) for base in bases):
-        return resolved
-    sys.exit(f"pubhost: {what} ({path}) must be in the working directory or a temporary directory")
+def command(path: str, **kw: Any) -> Callable[[Callable[[Context], int]], Command]:
+    """`program.command`, whose handler's refusals end with pubcli's exit code for their kind."""
+    made = program.command(path, **kw)
+
+    def take(handler: Callable[[Context], int]) -> Command:
+        @functools.wraps(handler)
+        def run(ctx: Context) -> int:
+            try:
+                return handler(ctx)
+            except Refused as refused:
+                raise KINDS[refused.kind](refused.said) from None
+        return made(run)
+    return take
+
+
+def revisions(made: Command) -> None:
+    made.operand("base", metavar="BASE", help="the revision the change starts from")
+    made.operand("head", metavar="HEAD", help="the revision with the change")
+
+
+def plan(made: Command) -> None:
+    made.operand("plan", metavar="PLAN", help="terraform show -json's output for the saved plan")
+
+
+def owners(made: Command, *, repository: bool, move: bool) -> None:
+    made.option("--ownership", metavar="FILE", required=True, help="the stack's ownership file")
+    if repository:
+        made.option("--repository", metavar="OWNER/REPO", required=True, help="the stack's repository")
+    made.option("--move", metavar="NAME", required=move, help="the move this change belongs to (label terraform-move:NAME)")
+
+
+program.group("dns", help="A zone in pubrules.json's hosting block.")
+
+
+@command("dns check", audience=ANYONE, examples=["pubhost dns check example.eu --record www/A"],
+         help="Check that every nameserver of a zone gives the same answers and, with dnssec, validates alone against "
+              "the pinned keys. It only asks. With no network here no nameserver answers, which reads as a broken zone: "
+              "check the connection before you report one.")
+def dns_check(ctx: Context) -> int:
+    from .dns import check  # noqa: PLC0415
+    return check(Path.cwd(), ctx.args.zone, ctx.args.record)
+
+
+dns_check.operand("zone", metavar="ZONE", help="a zone in pubrules.json's hosting block, such as example.eu")
+dns_check.option("--record", metavar="NAME/TYPE", action="append", default=[],
+                 help="another rrset to compare, such as www/A; repeat it")
+
+
+program.group("site", help="A public site's built pages.")
+
+
+@command("site check", audience=ANYONE, examples=["pubhost site check _site --url https://example.eu"],
+         help="Check that every built page names itself and has an Open Graph card with a large enough image, and that "
+              "robots.txt lets preview bots in. It reads the directory, never the network.")
+def site_check(ctx: Context) -> int:
+    from .site import run  # noqa: PLC0415
+    return run(Path.cwd(), confined(ctx.args.dir, "the site directory"), ctx.args.url)
+
+
+site_check.operand("dir", metavar="DIR", help="the built site, such as _site")
+site_check.option("--url", metavar="URL", help="the site's https:// address, to find og:image files in DIR")
+
+
+program.group("terraform", help="A change to Terraform files, or the plan it makes.")
+
+
+@command("terraform deletes", audience=ANYONE, examples=["pubhost terraform deletes origin/main HEAD"],
+         help="Fail if a change deletes a resource or module block and the pull request has no label allowing it. It "
+              "reads two revisions' files, so it needs no credentials and cannot see what only a plan shows.")
+def deletes(ctx: Context) -> int:
+    from .terraform_deletes import run  # noqa: PLC0415
+    return run(ctx.args.base, ctx.args.head, ctx.args.labelled, ctx.args.label)
+
+
+revisions(deletes)
+deletes.option("--labelled", action="store_true", help="the pull request has the label")
+deletes.option("--label", metavar="NAME", default="terraform-destroy",
+               help="its name, for the messages (default: terraform-destroy)")
+
+
+@command("terraform moves", audience=ANYONE,
+         examples=["pubhost terraform moves origin/main HEAD --ownership infra/ownership.json --repository Example/infra"],
+         help="Fail if a change's files touch what the ownership file gives to another repository or to a move.")
+def moves(ctx: Context) -> int:
+    from . import terraform_pr  # noqa: PLC0415
+    a = ctx.args
+    return terraform_pr.moves(a.base, a.head, confined(a.ownership, "the ownership file"), a.repository, a.move)
+
+
+revisions(moves)
+owners(moves, repository=True, move=False)
+
+
+@command("terraform release", audience=MACHINE,
+         examples=["pubhost terraform release BASE HEAD --ownership infra/ownership.json --move NAME --target target/infra"],
+         help="Fail if a move's release forgets what the target's deployed files do not import.")
+def release(ctx: Context) -> int:
+    from . import terraform_pr  # noqa: PLC0415
+    a = ctx.args
+    return terraform_pr.release(a.base, a.head, confined(a.ownership, "the ownership file"), a.move,
+                                confined(a.target, "the target's files"))
+
+
+revisions(release)
+owners(release, repository=False, move=True)
+release.option("--target", metavar="DIR", required=True,
+               help="the target stack's Terraform files at the commit it last deployed")
+
+
+@command("terraform imports", audience=MACHINE, examples=["pubhost terraform imports plan.json"],
+         help=f"Fail if a plan that imports changes anything else. {PLAN}.")
+def imports(ctx: Context) -> int:
+    return terraform_moves.imports(Path(ctx.args.plan))
+
+
+plan(imports)
+
+
+@command("terraform ownership", audience=MACHINE,
+         examples=["pubhost terraform ownership plan.json --ownership infra/ownership.json --repository Example/infra"],
+         help=f"Fail if a plan changes what the ownership file gives to another repository or to a move. {PLAN}.")
+def ownership(ctx: Context) -> int:
+    a = ctx.args
+    return terraform_moves.ownership(Path(a.plan), Path(a.ownership), a.repository, a.move)
+
+
+plan(ownership)
+owners(ownership, repository=True, move=False)
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = parser().parse_args(argv)
-    root = Path.cwd()
-    if args.command == "dns":
-        from .dns import check  # noqa: PLC0415
-        return check(root, args.zone, args.record)
-    if args.command == "terraform" and args.terraform_command == "deletes":
-        from .terraform_deletes import run as deletes  # noqa: PLC0415
-        return deletes(args.base, args.head, args.labelled, args.label)
-    if args.command == "terraform" and args.terraform_command in ("moves", "release"):
-        from . import terraform_pr  # noqa: PLC0415
-        ownership = confined(args.ownership, "the ownership file")
-        if args.terraform_command == "moves":
-            return terraform_pr.moves(args.base, args.head, ownership, args.repository, args.move)
-        return terraform_pr.release(args.base, args.head, ownership, args.move,
-                                    confined(args.target, "the target's files"))
-    if args.command == "terraform":
-        from . import terraform_moves as moves  # noqa: PLC0415
-        plan = confined(args.plan, "the plan")
-        if args.terraform_command == "imports":
-            return moves.imports(plan)
-        return moves.ownership(plan, confined(args.ownership, "the ownership file"), args.repository, args.move)
-    from .site import run as site  # noqa: PLC0415
-    return site(root, confined(args.dir, "the site directory"), args.url)
+    return program.run(argv)
 
 
 if __name__ == "__main__":
