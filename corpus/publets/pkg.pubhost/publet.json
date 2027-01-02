@@ -2,7 +2,7 @@
   "claims": {
     "identity": {
       "class": "archival",
-      "content": "pubhost 0.5.1 is released as v0.5.1 from commit a462e70d8918c6c6de15ee0b75a4caed9ee01f3f.",
+      "content": "pubhost 0.6.0 is released as v0.6.0 from commit 2af8a5a199c052ffdb1f729d06419300c0f6ee7e.",
       "data": {
         "columns": [
           {
@@ -27,25 +27,25 @@
         "rows": [
           [
             "pubhost",
-            "0.5.1",
+            "0.6.0",
             "pubhost --version",
-            "pubhost 0.5.1",
-            "v0.5.1",
-            "a462e70d8918c6c6de15ee0b75a4caed9ee01f3f"
+            "pubhost 0.6.0",
+            "v0.6.0",
+            "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
           ]
         ]
       },
-      "scope": "the published release v0.5.1 of pubhost",
+      "scope": "the published release v0.6.0 of pubhost",
       "sources": [
         {
           "ref": "pubhost",
-          "revision": "a462e70d8918c6c6de15ee0b75a4caed9ee01f3f"
+          "revision": "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
         }
       ]
     },
     "release": {
       "class": "archival",
-      "content": "pubhost 0.5.1 was released on 2026-12-15 from commit a462e70d8918c6c6de15ee0b75a4caed9ee01f3f with these changes.",
+      "content": "pubhost 0.6.0 was released on 2027-01-02 from commit 2af8a5a199c052ffdb1f729d06419300c0f6ee7e with these changes.",
       "data": {
         "columns": [
           {
@@ -57,24 +57,110 @@
         ],
         "rows": [
           [
+            "internal",
+            "Move GitHub Actions to their latest releases"
+          ],
+          [
+            "changed",
+            "A wrong command line ends with 2, an input that isn't a plan or an ownership file with 65, one that isn't there with 66, a missing dig or delv with 69 and a wrong pubrules.json with 78, where all of them ended with 1; a check that fails still ends with 1"
+          ],
+          [
+            "added",
+            "pubhost --describe says as JSON what each command takes and who it is for; the help no longer lists terraform imports, ownership and release, which only CI runs and which still work"
+          ],
+          [
             "fixed",
-            "pubhost terraform moves and release take a removed block that names a whole resource, the only form Terraform accepts (it rejects instance keys): it stands for each instance of it the move lists, and is refused when another repository or move, or a literal entry the stack keeps, holds any instance of it"
+            "site check and dns check say what is wrong with a pubrules.json that can't be read, and terraform imports and ownership with a plan whose changes are no list, where they ended with a traceback"
+          ],
+          [
+            "internal",
+            "The command line is built with pubcli; the files that terraform.yml and the actions run stay on the standard library"
           ]
         ]
       },
       "depends": [
         "#identity"
       ],
-      "scope": "the published release v0.5.1 of pubhost",
+      "scope": "the published release v0.6.0 of pubhost",
       "sources": [
         {
           "ref": "pubhost",
-          "revision": "a462e70d8918c6c6de15ee0b75a4caed9ee01f3f"
+          "revision": "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
+        }
+      ]
+    },
+    "security": {
+      "class": "archival",
+      "content": "pubhost 0.6.0 passed these security checks before release on 2027-01-02.",
+      "data": {
+        "columns": [
+          {
+            "name": "kind"
+          },
+          {
+            "name": "name"
+          },
+          {
+            "name": "command"
+          },
+          {
+            "name": "tool"
+          },
+          {
+            "name": "result"
+          }
+        ],
+        "rows": [
+          [
+            "approval",
+            "approved_by",
+            "",
+            "",
+            "schryer"
+          ],
+          [
+            "approval",
+            "approval",
+            "",
+            "",
+            "https://github.com/Sustenaut/release-controlplane/actions/runs/53321710934"
+          ],
+          [
+            "approval",
+            "approved_plan",
+            "",
+            "",
+            "c55dcad355b6938b62bb01d8d2f413e07e1f0a2b6064a38c86b1a7ce1da26024"
+          ],
+          [
+            "approval",
+            "approved_sha",
+            "",
+            "",
+            "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
+          ],
+          [
+            "approval",
+            "cut_sha",
+            "",
+            "",
+            "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
+          ]
+        ]
+      },
+      "depends": [
+        "#identity"
+      ],
+      "scope": "the published release v0.6.0 of pubhost",
+      "sources": [
+        {
+          "ref": "pubhost",
+          "revision": "2af8a5a199c052ffdb1f729d06419300c0f6ee7e"
         }
       ]
     }
   },
-  "created": "2026-12-15T00:00:00Z",
+  "created": "2027-01-02T00:00:00Z",
   "sections": [
     {
       "heading": "Identity",
@@ -89,6 +175,14 @@
       "items": [
         {
           "ref": "#release"
+        }
+      ]
+    },
+    {
+      "heading": "Security",
+      "items": [
+        {
+          "ref": "#security"
         }
       ]
     }

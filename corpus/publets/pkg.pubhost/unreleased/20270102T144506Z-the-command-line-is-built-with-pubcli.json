@@ -1,4 +1,0 @@
-{
-  "category": "internal",
-  "change": "The command line is built with pubcli; the files that terraform.yml and the actions run stay on the standard library"
-}
