@@ -4,7 +4,7 @@
 # (pubrules.api) as well as the suite's plugin: the lock's pubrules is the one
 # pubhost is tested with.
 # The steps and plugin the suite runs with; the nightly moves the pin.
-pubtestrules==0.9.4
+pubtestrules==0.10.0
 # What pubhost reads its command line with (pyproject.toml takes a range).
 pubcli==0.3.0
 -r requirements-pubrules.txt
