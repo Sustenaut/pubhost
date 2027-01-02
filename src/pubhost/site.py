@@ -34,6 +34,8 @@ from pathlib import Path
 from urllib.parse import urljoin, urlsplit
 from urllib.robotparser import RobotFileParser
 
+from .terraform_moves import fail  # standard library only, as this file is
+
 RULES = {
     "WEB-PAGE-01": "every page names its language: <html lang>",
     "WEB-PAGE-02": "every page has a <title> and a <meta name=\"description\">",
@@ -305,12 +307,17 @@ def exceptions(config: dict, known: set[str],
 def run(root: Path, directory: Path, base: str | None) -> int:
     if base is not None:
         if not base.startswith("https://"):
-            sys.exit(f"pubhost: --url ({base}) must be the site's https:// address")
+            fail(f"--url ({base}) must be the site's https:// address", "usage")
         base = base if base.endswith("/") else base + "/"
     if not directory.is_dir():
-        sys.exit(f"pubhost: {directory} is not a directory; build the site first")
+        fail(f"{directory} is not a directory; build the site first", "missing")
     config_file = root / "pubrules.json"
-    config = json.loads(config_file.read_text()) if config_file.is_file() else {}
+    try:
+        config = json.loads(config_file.read_text(encoding="utf-8")) if config_file.is_file() else {}
+    except ValueError as e:
+        fail(f"pubrules.json is not JSON: {e}", "config")
+    if not isinstance(config, dict):
+        fail("pubrules.json must be a JSON object", "config")
     waived, open_, problems = exceptions(config, set(RULES))
     count, found = checks(directory, base)
     if count == 0:

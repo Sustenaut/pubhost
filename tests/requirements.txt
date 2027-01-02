@@ -5,6 +5,8 @@
 # pubhost is tested with.
 # The steps and plugin the suite runs with; the nightly moves the pin.
 pubtestrules==0.9.4
+# What pubhost reads its command line with (pyproject.toml takes a range).
+pubcli==0.3.0
 -r requirements-pubrules.txt
 # `make functional` measures the suite, the `pubhost` processes it starts included.
 coverage==7.16.2

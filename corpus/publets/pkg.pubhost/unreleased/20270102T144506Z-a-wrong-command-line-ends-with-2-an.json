@@ -1,0 +1,4 @@
+{
+  "category": "changed",
+  "change": "A wrong command line ends with 2, an input that isn't a plan or an ownership file with 65, one that isn't there with 66, a missing dig or delv with 69 and a wrong pubrules.json with 78, where all of them ended with 1; a check that fails still ends with 1"
+}

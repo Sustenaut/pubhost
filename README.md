@@ -17,12 +17,26 @@ hosting block's shape, and the generated CI. Its `ci / site` job runs the
 deploy-static the repository's own deploy workflow pins, in check-only mode,
 and `job-service-terraform.yml` checks a stack without a backend.
 
+## The commands
+
     pubhost dns check ZONE [--record NAME/TYPE...]
     pubhost site check DIR [--url URL]
     pubhost terraform deletes BASE HEAD [--labelled]
-    pubhost terraform imports PLAN
-    pubhost terraform ownership PLAN --ownership FILE --repository OWNER/REPO [--move NAME]
-    pubhost --version
+    pubhost terraform moves BASE HEAD --ownership FILE --repository OWNER/REPO [--move NAME]
+
+None writes anything, so a person or an LLM may run each. `pubhost --help` lists
+them, and `pubhost --describe` says as JSON what each takes and is for.
+`pubhost terraform imports`, `ownership` and `release` are CI's: `--describe`
+names them, `--help` doesn't. The first two read a plan as `terraform show -json`
+writes it, with every sensitive value in plain text, so don't make that file on
+a laptop.
+
+A check ends with 0 when all is as it should be and with 1 when it isn't. When it
+can't check, the exit code says why, as in every program built with
+[pubcli](https://github.com/Sustenaut/pubcli#readme): 2 for a wrong command line
+(a zone the block doesn't have, a revision git doesn't know), 65 for a plan or an
+ownership file that isn't one, 66 for an input that isn't there, 69 when `dig` or
+`delv` is missing, and 78 for a wrong `pubrules.json`.
 
 ## Installing
 
@@ -41,9 +55,8 @@ sha256:
 
     pubhost @ https://github.com/Sustenaut/pubhost/releases/download/vX.Y.Z/pubhost-X.Y.Z-py3-none-any.whl
 
-pubhost declares the oldest pubrules it works with (`pubrules>=` in
-pyproject.toml); its own `tests/requirements.lock` pins the pubrules it is
-tested with.
+pubhost declares the oldest pubrules and the pubcli it works with (pyproject.toml);
+its own `tests/requirements.lock` pins those it is tested with.
 
 ## What pubhost takes from pubrules
 
@@ -66,10 +79,13 @@ Both read `terraform/testdata/pubrules.json`: the modules' tests run on it, and
 `tests/features/pubrules.feature` checks that pubrules accepts it and that every
 setting it names is one `terraform/hosting`'s `config` declares.
 
-`src/pubhost/site.py` and `src/pubhost/terraform_deletes.py` stay
-standard-library only, because deploy-static and terraform-deletes run them
-from their own source with nothing installed. It carries a copy of pubrules'
-`conform.exceptions`, marked as one, to read the site rules' exceptions.
+`site.py`, `terraform_deletes.py`, `terraform_moves.py` and `terraform_pr.py` in
+`src/pubhost`, and its `__init__.py`, stay standard-library only, because the
+actions and terraform.yml run them from their own source with nothing installed.
+terraform.yml checks out `terraform_moves.py` alone, so it imports none of the
+others. Run that way, each has a small command line of its own, which the suite
+holds to pubhost's, and ends with 1 whatever stopped it. `site.py` carries a copy
+of pubrules' `conform.exceptions`, marked as one, to read the site rules' exceptions.
 
 ## Hosting modules
 

@@ -1,0 +1,4 @@
+{
+  "category": "fixed",
+  "change": "site check and dns check say what is wrong with a pubrules.json that can't be read, and terraform imports and ownership with a plan whose changes are no list, where they ended with a traceback"
+}

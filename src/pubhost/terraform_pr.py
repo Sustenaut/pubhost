@@ -175,9 +175,9 @@ def incomplete(item: dict) -> bool:
 
 def moves(base: str, head: str, ownership_path: Path, repository: str, move: str | None) -> int:
     if not tfm.REPOSITORY.fullmatch(repository):
-        tfm.fail(f"--repository {repository!r} is not OWNER/REPO")
+        tfm.fail(f"--repository {repository!r} is not OWNER/REPO", "usage")
     if move is not None and not tfm.MOVE.fullmatch(move):
-        tfm.fail(f"--move {move!r} is not a move's name")
+        tfm.fail(f"--move {move!r} is not a move's name", "usage")
     owners = tfm.entries(ownership_path)
     found, forgets = touched(base, head)
     issues = problems(found, owners, repository, move)
@@ -215,7 +215,7 @@ def moves(base: str, head: str, ownership_path: Path, repository: str, move: str
 
 def release(base: str, head: str, ownership_path: Path, move: str, target: Path) -> int:
     if not tfm.MOVE.fullmatch(move):
-        tfm.fail(f"--move {move!r} is not a move's name")
+        tfm.fail(f"--move {move!r} is not a move's name", "usage")
     data = tfm.read_json(ownership_path, "the ownership file")
     listed = [item for item in data.get("owners") or []
               if isinstance(item, dict) and item.get("state") == "moving" and item.get("move") == move]
@@ -237,6 +237,8 @@ def release(base: str, head: str, ownership_path: Path, move: str, target: Path)
         else:
             forgets.append(name)
     target = tfm.confined(target, "the target's files")
+    if not target.is_dir():
+        tfm.fail(f"the target's files ({target}) are not a directory", "missing")
     imported = set()
     for path in sorted(target.rglob("*.tf")):
         for kind, values, _ in blocks(path.read_text(encoding="utf-8")):
